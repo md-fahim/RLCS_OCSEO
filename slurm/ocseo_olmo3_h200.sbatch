@@ -29,7 +29,7 @@ EXTRA_ARGS=${EXTRA_ARGS:-}
 cd "$REPO"
 # shellcheck disable=SC1091
 source slurm/lib.sh
-job_env
+job_env || exit 1
 
 CONFIG="configs/math_deepmath_ocseo_olmo3/olmo3_7b_think_${ARM}.yaml"
 TOTAL=$(cfg_value "$CONFIG" total_training_steps)

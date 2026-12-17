@@ -48,6 +48,10 @@ FA_TMP="$(mktemp -d /tmp/fa_build.XXXXXX)"
 (cd "$FA_TMP" && TMPDIR="$FA_TMP" python -m pip install --no-cache-dir --no-build-isolation "$FA_REQ")
 rm -rf "$FA_TMP"
 python -c "import torch, vllm, flash_attn, transformers; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'vllm', vllm.__version__, 'transformers', transformers.__version__)"
+# Python 3.11 headers for Triton's gcc-built helper (nodes lack python3.11-devel); job_env puts them on CPATH.
+pip install -q uv
+UV_PYTHON_INSTALL_DIR="$HOME/work/uv-python" uv python install 3.11
+ls "$HOME"/work/uv-python/cpython-3.11*/include/python3.11/Python.h
 
 echo "== 3. model"
 HF_HUB_OFFLINE=0 python - <<'PY'

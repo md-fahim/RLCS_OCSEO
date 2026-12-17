@@ -154,4 +154,12 @@ job_env() {
     export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
     RAY_TMPDIR="$(ray_tmpdir)"
     export RAY_TMPDIR
+    # Triton (vLLM's compiler) gcc-builds a helper that includes Python.h; the nodes lack python3.11-devel,
+    # so use the headers of a standalone CPython 3.11 (installed by setup_env.sbatch via uv).
+    local inc="${OCSEO_PY_INCLUDE:-$(ls -d "$HOME"/work/uv-python/cpython-3.11*/include/python3.11 2>/dev/null | head -1)}"
+    if [ ! -f "$inc/Python.h" ]; then
+        echo "job_env: Python.h not found (OCSEO_PY_INCLUDE='$inc'); rerun setup_env.sbatch" >&2
+        return 1
+    fi
+    export CPATH="$inc${CPATH:+:$CPATH}"
 }

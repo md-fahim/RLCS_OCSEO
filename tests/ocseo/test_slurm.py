@@ -158,3 +158,26 @@ def test_ray_port_is_per_job():
 def test_sbatch_finishes_from_both_paths():
     t = (ROOT / "slurm/ocseo_olmo3_h200.sbatch").read_text()
     assert t.count("finish_run") >= 2  # after training and when a successor finds the run finished
+
+
+def test_job_env_puts_python_headers_on_cpath(tmp_path):
+    # Triton (vLLM's compiler) builds a C helper that needs Python.h; Juno nodes have no python3.11-devel.
+    inc = tmp_path / "py" / "include" / "python3.11"
+    inc.mkdir(parents=True)
+    (inc / "Python.h").touch()
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "activate").write_text("")
+    out = _bash(f"module() {{ :; }}; export OCSEO_VENV={venv.parent} OCSEO_PY_INCLUDE={inc} CPATH=/x; "
+                "source slurm/lib.sh; job_env; echo $CPATH")
+    assert out.strip() == f"{inc}:/x"
+
+
+def test_job_env_fails_without_python_headers(tmp_path):
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "activate").write_text("")
+    r = subprocess.run(["bash", "-c", f"module() {{ :; }}; export OCSEO_VENV={venv.parent} "
+                        f"OCSEO_PY_INCLUDE={tmp_path / 'missing'}; source slurm/lib.sh; job_env"],
+                       cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert r.returncode != 0 and "Python.h" in r.stderr

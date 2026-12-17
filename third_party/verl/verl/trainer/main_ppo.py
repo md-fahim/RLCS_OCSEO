@@ -84,6 +84,7 @@ def run_ppo(config, task_runner_class=None) -> None:
             "PYTHONUNBUFFERED",
             "HYDRA_FULL_ERROR",
             "CUDA_HOME",
+            "CPATH",
             "HTTP_PROXY",
             "HTTPS_PROXY",
             "NO_PROXY",
