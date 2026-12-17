@@ -1,6 +1,6 @@
 # OLMo-3-7B-Think DA-OCSEO on Juno H200 — design
 
-Date: 2026-12-17. Supersedes the model/data/hardware choices of `2026-12-15-da-ocseo-design.md`
+Date: 2026-12-17. Status: approved by the author 2026-12-17. Supersedes the model/data/hardware choices of `2026-12-15-da-ocseo-design.md`
 (its method definition, §2–§5, still stands).
 
 ## Intent
@@ -73,15 +73,15 @@ decided (2026-12-17):
 | Val data | `amc23,aime24,aime25`, mean@12, T 0.6, top-p 0.95, top-k 20 | repo OLMo-3 baseline |
 | Lengths | prompt 2048, train completion 16384, val completion 38912 | repo OLMo-3 baseline |
 | Batch | 64 prompts × 8 rollouts/step (16 prompts/GPU × 4); minibatch 16 prompts ⇒ 4 even updates/step | repo OLMo-3 baseline (8/GPU × 8) |
-| Length of run | 500 steps per arm; eval + save every 50 | author |
-| Logging | Weights & Biases (`WANDB_API_KEY` from the user's environment) + local `metrics.jsonl`/TensorBoard | author |
+| Length of run | 500 steps per arm | author |
+| Logging | Weights & Biases (key read from `~/.netrc`, never in the repo) + local `metrics.jsonl`/TensorBoard | author |
 | Optimiser | lr 1e-6, warmup 50, wd 0.01, grad clip 1.0, KL-loss 0.001, ε 0.2 | repo OCSEO common |
 | Train sampling | T 1.0, top-p 1.0, top-k −1 (full softmax, OCSEO requirement) | OCSEO design |
 | Success context | `self_rollout`: a verified-correct sibling of the same prompt; none ⇒ abstain | author |
 | Teacher budget | `actor_max_token_len_per_gpu` 40960 (prompt + sibling ≤ 18k + response ≤ 16k) | builder call |
 | Topology | `nnodes` 2, `n_gpus_per_node` 2, vLLM TP 1, legacy FSDP2 worker | author (4 H200) |
 | Seed | 1, shuffled prompts (both arms see the same order) | OCSEO pilot |
-| Eval / save | every 50 steps; keep best-evaluated + latest checkpoint | OCSEO pilot |
+| Eval / save | eval every 50 steps; checkpoint every 100; keep best-evaluated (among checkpointed steps) + latest | author (save 100) |
 
 ## Approaches considered
 
