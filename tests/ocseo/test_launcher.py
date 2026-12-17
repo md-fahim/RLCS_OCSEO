@@ -139,3 +139,10 @@ def test_resume_skips_val_before_train(tmp_path):
     (run / "wandb_run_id.txt").write_text("abc12345\n")
     rc, out = _dry(tmp_path, f"resume_dir={run}")
     assert rc == 0 and "trainer.val_before_train=False" in _cmd(out)
+
+
+def test_ref_model_stays_on_gpu(tmp_path):
+    # CPU-offloaded ref init stalled >30 min under Ray on Juno; on-GPU load takes ~5 s.
+    rc, out = _dry(tmp_path, f"run_dir={tmp_path / 'run'}")
+    assert rc == 0, out
+    assert "actor_rollout_ref.ref.fsdp_config.param_offload=False" in _cmd(out)

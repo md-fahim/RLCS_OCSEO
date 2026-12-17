@@ -637,7 +637,7 @@ CMD=(python3 -m $MAIN \
     actor_rollout_ref.rollout.val_kwargs.top_k=${VAL_TOP_K} \
     actor_rollout_ref.ref.log_prob_use_dynamic_bsz=True \
     actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=${LOGPROB_MAX_SEQ_LEN} \
-    actor_rollout_ref.ref.fsdp_config.param_offload=True \
+    actor_rollout_ref.ref.fsdp_config.param_offload=False \
     actor_rollout_ref.ref.strategy=fsdp2 \
     actor_rollout_ref.ref.fsdp_config.model_dtype=bf16 \
     "${REWARD_ARGS[@]}" \

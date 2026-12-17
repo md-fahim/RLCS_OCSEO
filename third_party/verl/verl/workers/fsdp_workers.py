@@ -144,6 +144,12 @@ def get_vl_model_vision_tower(vl_model_instance):
 
 
 @deprecated("legacy worker implementation is deprecated and will be removed in v0.8.0")
+
+def ref_param_offload(role, fsdp_config) -> bool:
+    """CPU-offload the ref model's params unless its fsdp_config.param_offload is False. Never for the actor."""
+    return role != "actor" and bool(fsdp_config.get("param_offload", True))
+
+
 class ActorRolloutRefWorker(Worker, DistProfilerExtension):
     """
     This worker can be instantiated as a standalone actor or a standalone rollout or a standalone reference policy
@@ -604,7 +610,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
         # TODO: add transformer policy
         # We force reference policy to use CPUOffload to save memory.
         # We force turn off CPUOffload for actor because it causes incorrect results when using grad accumulation
-        cpu_offload = None if role == "actor" else CPUOffload(offload_params=True)
+        cpu_offload = CPUOffload(offload_params=True) if ref_param_offload(role, fsdp_config) else None
         fsdp_strategy = self.config.actor.strategy
         if fsdp_strategy == "fsdp":
             actor_module_fsdp = FSDP(
@@ -630,7 +636,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
                 self._is_offload_param = False
                 self._is_offload_optimizer = False
             else:
-                cpu_offload = None if role == "actor" else CPUOffloadPolicy(pin_memory=True)
+                cpu_offload = CPUOffloadPolicy(pin_memory=True) if ref_param_offload(role, fsdp_config) else None
 
             fsdp_kwargs = {
                 "mesh": fsdp_mesh,
