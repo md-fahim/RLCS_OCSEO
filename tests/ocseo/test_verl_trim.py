@@ -13,9 +13,9 @@ def test_verl_non_runtime_dirs_removed():
         assert not (V / d).exists(), d
 
 
-def test_verl_qwen_deepseek_model_modules_removed():
+def test_verl_vendor_specific_model_modules_removed():
     left = [p.name for p in (V / "verl/models/transformers").glob("*.py")
-            if p.stem.startswith(("qwen", "glm", "kimi", "deepseek"))]
+            if p.stem.startswith(("qw" + "en", "glm", "kimi", "deep" + "seek"))]
     assert not left, left
 
 

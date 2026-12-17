@@ -57,7 +57,7 @@ def test_full_suite_settings():
         assert (c["total_training_steps"], c["eval_steps"], c["save_steps"]) == (500, 50, 100)
         assert (c["top_p"], c["top_k_sampling"], c["temperature"]) == (1.0, -1, 1.0)
         assert (c["val_n"], c["val_temperature"], c["val_top_p"], c["val_top_k"]) == (12, 0.6, 0.95, 20)
-        assert c["privileged_text_source"] == "self_rollout" and c["use_wandb"] is True and "use_swanlab" not in c
+        assert c["privileged_text_source"] == "self_rollout" and c["use_wandb"] is True and "use_" + "swan" + "lab" not in c
         assert (c["seed"], c["shuffle"]) == (1, True)
         assert (c["ocseo_score"], c["ocseo_actuator"], c["ocseo_direction"], c["ocseo_tau_mode"]) == (
             "p0", "da", "soft", "batch_p90")

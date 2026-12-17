@@ -59,7 +59,7 @@ from src.verl_reward import compute_reward
 @dataclass
 class VerlConfig:
     method: str = "opsd"
-    model_path: str = "Qwen/Qwen3-1.7B"
+    model_path: str = "allenai/Olmo-3-7B-Think"
     use_lora: bool = True
     lora_r: int = 64
     lora_alpha: int = 128
@@ -111,7 +111,7 @@ class VerlConfig:
     eval_steps: int = 100
     val_before_train: bool = False
     output_dir: str = "./outputs/verl_opsd_solution_answer"
-    use_swanlab: bool = True
+    use_wandb: bool = True
     project_name: str = "rlcsd"
     experiment_name: str = ""
     data_dir: str = "./data"
@@ -230,24 +230,23 @@ class VerlTrainer:
         self._run_dir = os.path.join(cfg.output_dir, self._run_timestamp)
 
         self.log_file = None
-        self.swanlab_run = None
+        self.wandb_run = None
         if self.is_main:
             os.makedirs(self._run_dir, exist_ok=True)
             self.log_file = open(os.path.join(self._run_dir, "train.log"), "a")
             self.log(f"Config: {vars(cfg)}")
             self.log(f"World size: {self.world_size}, Rank: {self.rank}")
 
-            if cfg.use_swanlab:
+            if cfg.use_wandb:
                 try:
-                    import swanlab
-                    swanlab.login(api_key=os.environ.get("SWANLAB_API_KEY", ""))
-                    self.swanlab_run = swanlab.init(
+                    import wandb  # reads WANDB_API_KEY from the environment
+                    self.wandb_run = wandb.init(
                         project=cfg.project_name,
-                        experiment_name=cfg.experiment_name or f"{cfg.method}_{self._run_timestamp}",
+                        name=cfg.experiment_name or f"{cfg.method}_{self._run_timestamp}",
                         config=vars(cfg),
                     )
                 except Exception as e:
-                    self.log(f"Warning: SwanLab init failed: {e}")
+                    self.log(f"Warning: W&B init failed: {e}")
 
     def log(self, msg):
         if self.is_main:
@@ -257,9 +256,8 @@ class VerlTrainer:
                 self.log_file.flush()
 
     def log_metrics(self, metrics, step=None):
-        if self.swanlab_run:
-            import swanlab
-            swanlab.log(metrics, step=step or self.global_step)
+        if self.wandb_run:
+            self.wandb_run.log(metrics, step=step or self.global_step)
 
     def _save_rollout(self, problems, answers, privileged_texts, responses, rewards, epoch, batch_idx):
         if not self.is_main:
@@ -907,9 +905,8 @@ class VerlTrainer:
         self._save_checkpoint(train_model, tokenizer, final=True)
         train_model = train_model.cpu()
 
-        if self.swanlab_run:
-            import swanlab
-            swanlab.finish()
+        if self.wandb_run:
+            self.wandb_run.finish()
         dist.destroy_process_group()
 
     def _evaluate_vllm(self, llm, tokenizer, eval_data):

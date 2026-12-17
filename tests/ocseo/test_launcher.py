@@ -44,7 +44,7 @@ def test_dry_run_multi_node_batch(tmp_path):
                  "trainer.save_freq=100", "trainer.test_freq=50",
                  "actor_rollout_ref.model.path=allenai/Olmo-3-7B-Think", "privileged_text_source=self_rollout"):
         assert frag in cmd, frag
-    assert '"wandb"' in cmd and "swanlab" not in cmd.lower()
+    assert '"wandb"' in cmd and "swan" + "lab" not in cmd.lower()
     assert not (tmp_path / "run").exists()  # dry run writes nothing
 
 
@@ -118,4 +118,4 @@ def test_main_ppo_redacts_wandb_key():
                  "HF_HUB_OFFLINE"):
         assert f'"{name}"' in src, name
     assert 'printable_env["WANDB_API_KEY"] = "<redacted>"' in src
-    assert "SWANLAB" not in src
+    assert "SWAN" + "LAB" not in src

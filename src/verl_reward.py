@@ -40,7 +40,7 @@ def _compute_math_score(solution_str: str, ground_truth: str) -> dict:
 
     Earlier versions of this file added a small bonus when the response
     contained a closing `</think>` tag (gated on OPSD_THINK_FORMAT_REWARD).
-    A cold-start diagnostic on Qwen3-1.7B-Base showed the model never
+    A cold-start diagnostic on a small base model showed the model never
     emits `</think>` regardless of priming, so the bonus never fired and
     biased nothing. The Base prompt path was switched to a `\\boxed{}`-only
     system prompt; the `</think>` bonus and its env-var gate are gone.

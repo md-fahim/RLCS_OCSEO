@@ -2,8 +2,6 @@
 
   assets/ocseo/worked_example.png   proposal §5.1: when the success context points toward
                                     higher vs lower entropy (values from src/ocseo/core.py)
-  assets/ocseo/smoke_abs_c.png      measured |C| quantiles per step, 1-GPU smoke run
-                                    (outputs/.../smoke_da_masked.log), motivating tau = p90|C|
 
 Usage: python docs/ocseo/make_readme_figures.py
 """
@@ -25,7 +23,6 @@ sys.path.insert(0, str(ROOT))
 from src.ocseo.core import token_scores  # noqa: E402
 
 OUT = ROOT / "assets" / "ocseo"
-SMOKE_LOG = ROOT / "outputs/math_deepmath_ocseo_1gpu_smoke/logs/smoke_da_masked.log"
 
 # Validated default categorical slots 1-2 (light surface) + text inks.
 BLUE, ORANGE = "#257de0", "#f47230"
@@ -78,33 +75,7 @@ def worked_example():
     plt.close(fig)
 
 
-def smoke_abs_c():
-    rows = []
-    for line in re.findall(r"step:\d+ - .*", SMOKE_LOG.read_text()):
-        d = dict(re.findall(r"([\w/]+):(?:np\.float64\()?([-\d.e]+)", line))
-        rows.append((int(line.split()[0].split(":")[1]), float(d["ocseo/abs_alignment_p50"]),
-                     float(d["ocseo/abs_alignment_p90"])))
-    steps, p50, p90 = zip(*rows)
-    fig, ax = plt.subplots(figsize=(8.6, 3.3))
-    ax.plot(steps, p90, color=ORANGE, lw=2, marker="o", ms=4, zorder=3)
-    ax.plot(steps, p50, color=BLUE, lw=2, marker="o", ms=4, zorder=3)
-    ax.set_yscale("log")
-    ax.set_ylim(5e-9, 0.5)
-    ax.set_xlim(0.5, max(steps) + 4.2)
-    ax.set_xticks(range(1, max(steps) + 1, 2))
-    ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)
-    ax.set_xlabel("training step (1-GPU smoke run, Qwen3-1.7B, DeepMath L5–7)")
-    ax.set_ylabel("|C| over successful tokens")
-    ax.text(max(steps) + 0.4, p90[-1], "90th percentile\n(stable → used as τ)", va="center", fontsize=9, color=INK)
-    ax.text(max(steps) + 0.4, p50[-1], "median\n(unstable)", va="center", fontsize=9, color=INK)
-    ax.set_title("C is heavy-tailed: most tokens carry no directional signal, a few carry a lot",
-                 loc="left", fontsize=11, color=INK)
-    fig.savefig(OUT / "smoke_abs_c.png")
-    plt.close(fig)
-
-
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     worked_example()
-    smoke_abs_c()
     print("wrote", *(p.name for p in sorted(OUT.glob("*.png"))))

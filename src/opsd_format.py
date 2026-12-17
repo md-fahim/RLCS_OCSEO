@@ -23,7 +23,7 @@ THINKING_BOXED_ANSWER_INSTRUCTION = (
 )
 
 # Legacy: R1-Zero-style system prompt that asked the model to wrap reasoning
-# in <think>/</think>. A cold-start diagnostic on Qwen3-1.7B-Base showed the
+# in <think>/</think>. A cold-start diagnostic on a small base model showed the
 # base model never emits </think> regardless of priming, so the structure
 # could not be learned through RL alone. Base configs now share the exact
 # same prompt as Instruct configs -- a single user message carrying the
@@ -218,7 +218,7 @@ def build_teacher_messages(
     problem = strip_legacy_math_prompt(problem)
     privileged_text, effective_mode = build_teacher_privileged_text(answer=answer, solution=solution, mode=mode)
     # `thinking` previously toggled <think>/</think> requirement on the Base
-    # path; that path was retired (Qwen3-Base cannot bootstrap </think>), so
+    # path; that path was retired (the base model could not bootstrap </think>), so
     # the teacher prompt now always uses the plain \boxed{} instruction and
     # has no system message -- identical for Base and Instruct configs.
     del thinking

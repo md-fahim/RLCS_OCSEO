@@ -1,10 +1,12 @@
 # DA-OCSEO training method — design
 
+> **Superseded for model, data and hardware** by `docs/superpowers/specs/2026-12-17-olmo3-ocseo-h200-design.md` (OLMo-3-7B-Think, DeepMath 7–10 with self-rollout context, Juno H200). The method definition here still stands; the configs and suites named below were removed.
+
 Date: 2026-12-15 · Branch: `da-ocseo` · Source: `09_DA_OCSEO_Implementation.pdf` (proposal pp. 1–3, implementation supplement pp. 4–8)
 
 ## 1. Intent
 
-Implement the *Directionally Adaptive Outcome-Conditioned Selective Entropy Optimization* (DA-OCSEO) training method from the proposal inside this RLCSD/veRL repo, together with the comparison arms of proposal §7, so the §8 training pilot (DAPO-Math-17k, Qwen2.5-Math-1.5B, GRPO group size 8, eval MATH-500 + AIME24/25) can be run. The author will review the code and a short PDF mapping each part of the idea to the code.
+Implement the *Directionally Adaptive Outcome-Conditioned Selective Entropy Optimization* (DA-OCSEO) training method from the proposal inside this RLCSD/veRL repo, together with the comparison arms of proposal §7, so the §8 training pilot (DAPO-Math-17k, the original 1.5B math base model, GRPO group size 8, eval MATH-500 + AIME24/25) can be run. The author will review the code and a short PDF mapping each part of the idea to the code.
 
 The method: for each token of a **successful** rollout, compute from frozen weights the alignment
 `Ĉ_t = ⟨q̂⁺_t − p_t, e_t⟩`, `e_t = −p_t ⊙ (log p_t + H(p_t))`, where `p_t = π_old(·|h_t)` and `q̂⁺_t` is π_old prompted with a verified success context. Freeze `d_t = tanh(Ĉ_t/τ)` and minimise `L_GRPO − λ ⟨I_t d_t H_θ,t⟩₊`, with `H_θ,t` the *current, differentiable* entropy and `⟨·⟩₊` the mean over valid tokens of successful rollouts. By the proposition (§5) this moves entropy in the direction that locally increases success probability.
@@ -15,7 +17,7 @@ The method: for each token of a **successful** rollout, compute from frozen weig
 - New loss mode `ocseo` with switches covering every §7 arm: P0 mask, random mask, KL selective entropy, global entropy, DA everywhere, DA masked; plus §6 direction variants (soft tanh, hard sign, dead zone) and the teacher condition (π_old vs fixed).
 - Exact frozen scores: p and q̂⁺ come from the weights that generated the rollouts, for every minibatch.
 - Base GRPO loss untouched; auxiliary added on top. With λ=α=β=0 the run is numerically the GRPO baseline.
-- DAPO-Math-17k / MATH-500 / AIME24/25 data prep; Qwen2.5-Math-1.5B configs for every arm.
+- DAPO-Math-17k / MATH-500 / AIME24/25 data prep; the original 1.5B math base model configs for every arm.
 - CPU acceptance tests (supplement §6 CPU gates + supplement §3 item 3).
 - Logging per proposal §6: selected fraction, abstain fraction, direction sign stats, |Ĉ| stats, aux loss, scoring-pass cost.
 - Short PDF: change list, file:line, mapping to proposal sections.
@@ -41,7 +43,7 @@ The method: for each token of a **successful** rollout, compute from frozen weig
 - Only sampled-token `old_log_probs` are stored; no full π_old distribution. With `ppo_mini_batch_size < train batch`, later minibatches are off-policy.
 - Legacy actor aggregates loss per micro-batch (`global_batch_info` empty → local token mean) then scales by `loss_scale_factor`.
 - `_forward_micro_batch(..., calculate_entropy=True)` returns differentiable entropy; `return_all_logps=True` returns full-vocab log-probs (already used by OPSD at 16k length).
-- Qwen2.5-Math-1.5B: base model, `max_position_embeddings=4096`. Rollout prompt must use the repo's Base (no-thinking, `\boxed{}`) path.
+- the original 1.5B math base model: base model, `max_position_embeddings=4096`. Rollout prompt must use the repo's Base (no-thinking, `\boxed{}`) path.
 - DAPO-Math-17k has final answers only, no reference solutions → success context must be a verified sibling rollout.
 - No torch on the host Python; CPU tests need a local venv with CPU torch.
 
@@ -52,7 +54,7 @@ The method: for each token of a **successful** rollout, compute from frozen weig
 2. Same computation inside the old-log-prob worker call. Equally exact, but widens changes across the worker RPC interface and ray trainer.
 3. On-the-fly with detached current logits (as `rlsd`). Cheapest but p ≠ π_old after the first minibatch — violates the proposition's frozen-direction assumption. Rejected.
 
-**Data / model** (author picked): proposal protocol — DAPO-Math-17k, Qwen2.5-Math-1.5B, MATH-500 + AIME24/25 — over the repo's DeepMath/Qwen3 setup.
+**Data / model** (author picked): proposal protocol — DAPO-Math-17k, the original 1.5B math base model, MATH-500 + AIME24/25 — over the repo's DeepMath setup.
 
 **Scope** (author picked): training method first; diagnostic later.
 
@@ -91,7 +93,7 @@ Per micro-batch: `aux = Σ_{b,t} w_{b,t} · H_θ,{b,t} / N₊`, added to `pg_los
 ### 5.3 Config (read via `_sd_cfg` from `actor.policy_loss`, passed by `_run_verl.sh`)
 `ocseo_score: p0|kl|random|none`, `ocseo_actuator: plain|da|da_hybrid|global`, `ocseo_direction: soft|hard|deadzone`, `ocseo_teacher: rollout|fixed`, `ocseo_lambda`, `ocseo_alpha`, `ocseo_beta`, `ocseo_tau`, `ocseo_deadzone`, `ocseo_score_chunk` (positions per reduction chunk). Defaults: λ=α=β=0.01, τ=0.05, δ=0.01 (supplement kernel values; *builder's call*, flagged as to-tune).
 
-### 5.4 Arms (configs `configs/math_dapo/qwen2_5_math_1_5b_*.yaml` + `scripts/math_dapo/run_*.sh`)
+### 5.4 Arms (configs `configs/math_dapo/<model>_*.yaml` + `scripts/math_dapo/run_*.sh`)
 | Arm | method | score | actuator | direction |
 |---|---|---|---|---|
 | GRPO baseline | grpo | – | – | – |
@@ -129,7 +131,7 @@ Zero-strength run reproduces GRPO curve; parity metric ≈ 0; batch-size-1 vs DP
 
 ## 6. Decided by the author
 - Training method + arms first; diagnostic is the next project.
-- Protocol data/model: DAPO-Math-17k, Qwen2.5-Math-1.5B, MATH-500 + AIME24/25.
+- Protocol data/model: DAPO-Math-17k, the original 1.5B math base model, MATH-500 + AIME24/25.
 - Scores from a no-grad scoring pass at the start of the actor update.
 - Length budget for the 4096-token model: `max_prompt_length` 1024, `max_completion_length` 2048 (rollout and val), teacher total budget 4096 so problem + sibling solution + scored response fit untruncated in nearly all cases; truncation stays logged via the existing `teacher_prompt_truncated` metric. Identical across all arms.
 
