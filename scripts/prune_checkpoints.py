@@ -1,15 +1,15 @@
-"""Keep only the best-evaluated checkpoint of a finished veRL run; delete the others.
+"""Keep the best-evaluated and the latest checkpoint of a finished veRL run; delete the others.
 
 "Best" = highest pooled mean@N over the validation sets, i.e. each dataset's mean@N weighted by
 its number of problems (= the per-problem mean over all of them), read from the run log's
 `val-core/<source>/<acc|reward>/mean@N` metrics. Ties go to the later step.
 
 Safety: refuses (deletes nothing) unless the log ends the run with "=== <name> exit 0 ===",
-and unless every checkpoint on disk has a score. Only `global_step_<N>` folders inside the run's
+and unless every checkpoint on disk except the latest has a score. Only `global_step_<N>` folders inside the run's
 `trainer.default_local_dir` are removed. The decision is saved to pruned_checkpoints.json there.
 Evaluation results stay in the log, so every step's score remains available after pruning.
 
-Usage: python scripts/prune_checkpoints.py --log <run.log> --name <run name> [--dry-run]
+Usage: python scripts/prune_checkpoints.py --log <run.log> --name <run name> [--run-dir <dir>] [--dry-run]
 """
 
 from __future__ import annotations
@@ -74,18 +74,23 @@ def prune_run(log_text: str, name: str, counts: dict[str, int], run_dir: Path | 
     if not ckpts:
         raise PruneRefused(f"no checkpoints in {run_dir}")
     scores = parse_val_scores(log_text)
-    missing = sorted(set(ckpts) - set(scores))
+    latest = max(ckpts)
+    # The latest checkpoint is always kept (resume needs it), so only the others need a score.
+    missing = sorted(set(ckpts) - set(scores) - {latest})
     if missing:
         raise PruneRefused(f"checkpoints without an evaluation score: {missing}; keeping all")
-    by_step = {s: pooled(scores[s], counts) for s in ckpts}
+    by_step = {s: pooled(scores[s], counts) for s in ckpts if s in scores}
+    if not by_step:
+        raise PruneRefused("no evaluated checkpoint; keeping all")
     best = choose_best(by_step)
+    kept = sorted({best, latest})
     record = {"run": name, "run_dir": str(run_dir), "pooled_mean_by_step": {str(s): by_step[s] for s in sorted(by_step)},
-              "kept_step": best, "deleted_steps": sorted(s for s in ckpts if s != best), "counts": counts}
+              "best_step": best, "kept_steps": kept, "deleted_steps": sorted(s for s in ckpts if s not in kept),
+              "counts": counts}
     if dry_run:
         return record
     for s in record["deleted_steps"]:
         shutil.rmtree(ckpts[s])
-    (run_dir / "latest_checkpointed_iteration.txt").write_text(str(best))
     (run_dir / "pruned_checkpoints.json").write_text(json.dumps(record, indent=2))
     return record
 
@@ -94,15 +99,17 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--log", required=True, type=Path)
     ap.add_argument("--name", required=True)
+    ap.add_argument("--run-dir", type=Path, help="run directory (default: trainer.default_local_dir from the log)")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     try:
-        rec = prune_run(a.log.read_text(errors="replace"), a.name, val_counts(), dry_run=a.dry_run)
+        rec = prune_run(a.log.read_text(errors="replace"), a.name, val_counts(), run_dir=a.run_dir,
+                        dry_run=a.dry_run)
     except PruneRefused as e:
         print(f"[prune] {a.name}: refused: {e}")
         return 1
-    print(f"[prune] {a.name}: kept global_step_{rec['kept_step']} "
-          f"(pooled mean {rec['pooled_mean_by_step'][str(rec['kept_step'])]:.4f}); "
+    print(f"[prune] {a.name}: best global_step_{rec['best_step']} "
+          f"(pooled mean {rec['pooled_mean_by_step'][str(rec['best_step'])]:.4f}), kept {rec['kept_steps']}; "
           f"{'would delete' if a.dry_run else 'deleted'} {rec['deleted_steps']}")
     return 0
 

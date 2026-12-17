@@ -62,16 +62,24 @@ def _make_run(tmp_path, steps):
     return run
 
 
-def test_prune_keeps_best_and_records(tmp_path):
+def test_prune_keeps_best_and_latest(tmp_path):
     run = _make_run(tmp_path, [50, 100, 150, 200])
     rec = pc.prune_run(LOG, "pilot_grpo", COUNTS, run_dir=run)
     best = pc.choose_best({k: pc.pooled(v, COUNTS) for k, v in pc.parse_val_scores(LOG).items()})
     assert best == 100  # (83*.50 + 30*.20 + 30*.10)/143 = .353 beats step 150 (.345)
-    assert sorted(p.name for p in run.glob("global_step_*")) == ["global_step_100"]
+    assert rec["best_step"] == 100 and rec["kept_steps"] == [100, 200]
+    assert sorted(p.name for p in run.glob("global_step_*")) == ["global_step_100", "global_step_200"]
     assert (run / "other_file.txt").exists()
-    assert (run / "latest_checkpointed_iteration.txt").read_text() == "100"
+    assert (run / "latest_checkpointed_iteration.txt").read_text().strip() == "200"  # resume still valid
     saved = json.loads((run / "pruned_checkpoints.json").read_text())
-    assert saved == rec and rec["kept_step"] == 100 and sorted(rec["deleted_steps"]) == [50, 150, 200]
+    assert saved == rec and sorted(rec["deleted_steps"]) == [50, 150]
+
+
+def test_latest_without_score_is_kept(tmp_path):
+    run = _make_run(tmp_path, [50, 100, 175])  # last step not an eval step
+    rec = pc.prune_run(LOG, "pilot_grpo", COUNTS, run_dir=run)
+    assert rec["best_step"] == 100 and rec["kept_steps"] == [100, 175]
+    assert sorted(p.name for p in run.glob("global_step_*")) == ["global_step_100", "global_step_175"]
 
 
 def test_prune_refuses_unfinished_run(tmp_path):
@@ -84,7 +92,7 @@ def test_prune_refuses_unfinished_run(tmp_path):
 
 
 def test_prune_refuses_checkpoint_without_score(tmp_path):
-    run = _make_run(tmp_path, [50, 100, 175])  # step 175 was never evaluated
+    run = _make_run(tmp_path, [50, 75, 100])  # step 75 (not the latest) was never evaluated
     with pytest.raises(pc.PruneRefused):
         pc.prune_run(LOG, "pilot_grpo", COUNTS, run_dir=run)
     assert len(list(run.glob("global_step_*"))) == 3
@@ -93,6 +101,15 @@ def test_prune_refuses_checkpoint_without_score(tmp_path):
 def test_dry_run_deletes_nothing(tmp_path):
     run = _make_run(tmp_path, [50, 100, 150, 200])
     rec = pc.prune_run(LOG, "pilot_grpo", COUNTS, run_dir=run, dry_run=True)
-    assert rec["kept_step"] == 100
+    assert rec["kept_steps"] == [100, 200]
     assert len(list(run.glob("global_step_*"))) == 4
     assert not (run / "pruned_checkpoints.json").exists()
+
+
+def test_cli_run_dir_option(tmp_path, monkeypatch):
+    run = _make_run(tmp_path, [50, 100, 150, 200])
+    log = tmp_path / "train_log.txt"
+    log.write_text(LOG.split("\n", 1)[1])  # no trainer.default_local_dir line in the training log
+    monkeypatch.setattr(pc, "val_counts", lambda *a, **k: COUNTS)
+    assert pc.main(["--log", str(log), "--name", "pilot_grpo", "--run-dir", str(run)]) == 0
+    assert sorted(p.name for p in run.glob("global_step_*")) == ["global_step_100", "global_step_200"]
