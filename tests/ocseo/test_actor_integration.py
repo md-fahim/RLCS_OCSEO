@@ -1,6 +1,6 @@
 """End-to-end CPU test of the veRL legacy actor with loss_mode=ocseo.
 
-Runs the real DataParallelPPOActor.update_policy on a tiny random Qwen2 model
+Runs the real DataParallelPPOActor.update_policy on a tiny random OLMo-3 model
 (no FSDP, single gloo process). Skipped if veRL's import deps are missing.
 """
 
@@ -34,13 +34,14 @@ def _dist():
 
 
 def _model(seed=0):
-    from transformers import Qwen2Config, Qwen2ForCausalLM
+    from transformers import Olmo3Config, Olmo3ForCausalLM
 
     torch.manual_seed(seed)
-    cfg = Qwen2Config(vocab_size=37, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
-                      num_attention_heads=2, num_key_value_heads=1, max_position_embeddings=64)
+    cfg = Olmo3Config(vocab_size=37, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
+                      num_attention_heads=2, num_key_value_heads=1, max_position_embeddings=64,
+                      sliding_window=64, layer_types=["full_attention"], pad_token_id=0)
     cfg._attn_implementation = "eager"
-    return Qwen2ForCausalLM(cfg).float()
+    return Olmo3ForCausalLM(cfg).float()
 
 
 def _config(**policy_loss):
@@ -133,6 +134,17 @@ def test_zero_strength_reproduces_baseline_update():
     _run(_config(ocseo_actuator="global", ocseo_lambda=0.0), m_global0, _batch(base, with_teacher=False))
     assert torch.allclose(_flat(m_zero), _flat(m_global0), atol=1e-7)
 
+
+
+def test_zero_strength_scored_arm_equals_vanilla_loss():
+    """grpo arm (p0/da scoring on, lambda=alpha=beta=0) == loss_mode vanilla (review finding 4)."""
+    base = _model()
+    data = _batch(base)
+    m_arm, m_van = copy.deepcopy(base), copy.deepcopy(base)
+    _run(_config(ocseo_score="p0", ocseo_actuator="da", ocseo_tau_mode="batch_p90",
+                 ocseo_lambda=0.0, ocseo_alpha=0.0, ocseo_beta=0.0), m_arm, data)
+    _run(_config(loss_mode="vanilla"), m_van, _batch(base, with_teacher=False))
+    assert torch.allclose(_flat(m_arm), _flat(m_van), atol=1e-7)
 
 def test_positive_strength_changes_update():
     base = _model()

@@ -18,6 +18,7 @@ Single Process Actor
 """
 
 from contextlib import contextmanager, nullcontext
+import inspect
 import logging
 import os
 import time
@@ -1634,6 +1635,9 @@ class DataParallelPPOActor(BasePPOActor):
                     if loss_mode == "srpo":
                         loss_kwargs["rollout_scores"] = model_inputs["token_level_scores"]
                         loss_kwargs["teacher_available"] = model_inputs.get("teacher_available")
+                    # Upstream losses (e.g. vanilla) take no global_steps; pass it only where accepted.
+                    if "global_steps" not in inspect.signature(policy_loss_fn).parameters:
+                        loss_kwargs.pop("global_steps")
                     pg_loss, pg_metrics = policy_loss_fn(**loss_kwargs)
                     micro_batch_metrics.update(pg_metrics)
 

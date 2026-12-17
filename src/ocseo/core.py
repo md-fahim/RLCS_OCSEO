@@ -22,6 +22,11 @@ DIRECTIONS = {"soft", "hard", "deadzone"}
 DIRECTION_CONTROLS = {"none", "flip", "shuffle"}
 
 
+# A log-prob row must sum to 1: |logsumexp| below this. A zero-filled row gives log V >= log 2;
+# bf16 rounding of a normalised row stays far below it.
+_NORM_TOL = 1e-2
+
+
 def _xlogy_from_logs(prob: torch.Tensor, logp: torch.Tensor) -> torch.Tensor:
     """prob * logp with the 0 * (-inf) = 0 convention."""
     return torch.where(prob > 0, prob * logp, torch.zeros_like(prob))
@@ -43,7 +48,8 @@ def token_scores(
       old_lp    = log p_t(y_t)                      (parity check vs old_log_probs)
       entropy   = H(p_t)                            (frozen; for the d>0 / d<0 entropy split)
 
-    Positions whose p or q+ row is not a finite distribution, and any
+    Positions whose p or q+ row is not a finite, normalised distribution (e.g. a
+    zero-filled padding row, |logsumexp| >= _NORM_TOL), and any
     non-finite result, are NaN so that callers abstain there.
     """
     if old_log_probs.shape != pos_log_probs.shape:
@@ -70,7 +76,9 @@ def token_scores(
             "old_lp": lp.gather(-1, idx).squeeze(-1),
             "entropy": H.squeeze(-1),
         }
-        row_ok = torch.isfinite(torch.logsumexp(lp, -1)) & torch.isfinite(torch.logsumexp(lq, -1))
+        lse_p, lse_q = torch.logsumexp(lp, -1), torch.logsumexp(lq, -1)
+        row_ok = (torch.isfinite(lse_p) & torch.isfinite(lse_q)
+                  & (lse_p.abs() < _NORM_TOL) & (lse_q.abs() < _NORM_TOL))
         for k, v in out.items():
             ok = row_ok & torch.isfinite(v)
             pieces[k].append(torch.where(ok, v, torch.full_like(v, float("nan"))))

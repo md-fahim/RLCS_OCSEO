@@ -114,6 +114,23 @@ def test_nonfinite_scores_abstain():
     assert torch.isfinite(aux_loss_sum(torch.ones(1, 3), w))
 
 
+
+def test_zero_filled_teacher_row_abstains():
+    old = torch.randn(1, 3, 5).log_softmax(-1)
+    pos = torch.randn(1, 3, 5).log_softmax(-1)
+    pos[0, 1] = 0.0  # zero-filled row (pad==eos style): finite but not a distribution
+    s = token_scores(old, pos, torch.zeros(1, 3, dtype=torch.long))
+    for k in ("p0", "kl", "alignment"):
+        assert torch.isnan(s[k][0, 1]), k
+        assert torch.isfinite(s[k][0, [0, 2]]).all(), k
+
+
+def test_bf16_rounded_rows_still_score():
+    old = torch.randn(2, 4, 1000).log_softmax(-1).bfloat16().float()
+    pos = torch.randn(2, 4, 1000).log_softmax(-1).bfloat16().float()
+    s = token_scores(old, pos, torch.zeros(2, 4, dtype=torch.long))
+    assert torch.isfinite(s["alignment"]).all()
+
 # --------------------------------------------------------------- masks
 
 def test_score_valid_mask_requires_success_and_teacher():
