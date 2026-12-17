@@ -41,7 +41,12 @@ source "$VENV/bin/activate"
 python -m pip install --upgrade pip wheel setuptools packaging ninja
 grep -v '^flash-attn' requirements-ocseo-gpu.txt > "$TMPDIR/ocseo-reqs.txt"
 python -m pip install -r "$TMPDIR/ocseo-reqs.txt"
-python -m pip install --no-build-isolation "$(grep '^flash-attn' requirements-ocseo-gpu.txt)"
+# flash-attn's setup downloads its prebuilt wheel into the cwd and renames it into the build dir;
+# both must be on one filesystem (Errno 18 otherwise), so install it from a /tmp cwd without the cache.
+FA_REQ="$(grep '^flash-attn' requirements-ocseo-gpu.txt)"
+FA_TMP="$(mktemp -d /tmp/fa_build.XXXXXX)"
+(cd "$FA_TMP" && TMPDIR="$FA_TMP" python -m pip install --no-cache-dir --no-build-isolation "$FA_REQ")
+rm -rf "$FA_TMP"
 python -c "import torch, vllm, flash_attn, transformers; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(), 'vllm', vllm.__version__, 'transformers', transformers.__version__)"
 
 echo "== 3. model"
