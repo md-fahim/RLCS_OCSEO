@@ -159,14 +159,16 @@ login node: they only submit jobs.
    own successor (`afterany`), and the successor resumes from the latest checkpoint, so a run spans
    as many 2-day jobs as it needs. The chain stops when the run reaches its step count, after two
    jobs in a row that add no checkpoint, or after 12 jobs.
-5. **Monitor:** `squeue -u $USER`; the W&B project `ocseo-olmo3_7b_think-math_deepmath`;
+5. **Stop a chain:** `scancel -n ocseo-<arm>` (cancelling only the running job starts its queued
+   successor).
+6. **Monitor:** `squeue -u $USER`; the W&B project `ocseo-olmo3_7b_think-math_deepmath`;
    `tail -f <run dir>/train_log.txt`. Job logs are in `<run dir>/slurm/`.
-6. **Restart a stopped chain:** `sbatch --job-name=ocseo-<arm> --output=<run dir>/slurm/%x-%j.out
+7. **Restart a stopped chain:** `sbatch --job-name=ocseo-<arm> --output=<run dir>/slurm/%x-%j.out
    --export=ALL,REPO=$PWD,ARM=<arm>,RUN_DIR=<run dir>,CHAIN_INDEX=0,PREV_START_STEP=-1,STALLS=0
    slurm/ocseo_olmo3_h200.sbatch`.
-7. **Outputs:** run directories are `~/scratch/ocseo_olmo3/<arm>/<timestamp>/` (scratch is not backed
-   up and is purged after 45 days). When a run finishes, its best-evaluated and latest checkpoints,
-   logs, metrics and TensorBoard files are copied to `~/work/ocseo/results/<arm>/<timestamp>/`.
+8. **Outputs:** run directories are `~/scratch/ocseo_olmo3/<arm>/<timestamp>/` (scratch is not backed
+   up and is purged after 45 days). When a run finishes, scratch keeps its best-evaluated and latest
+   checkpoints, and the best checkpoint plus logs, metrics and TensorBoard files are copied to `~/work/ocseo/results/<arm>/<timestamp>/`.
 
 **CPU tests and configs:**
 

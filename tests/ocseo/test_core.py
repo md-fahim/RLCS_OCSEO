@@ -131,6 +131,16 @@ def test_bf16_rounded_rows_still_score():
     s = token_scores(old, pos, torch.zeros(2, 4, dtype=torch.long))
     assert torch.isfinite(s["alignment"]).all()
 
+
+def test_bf16_log_softmax_high_entropy_rows_still_score():
+    """Review: GPU log-probs come from log_softmax on bf16 logits over V=100278; such rows must not abstain."""
+    torch.manual_seed(0)
+    logits = (0.05 * torch.randn(2, 8, 100278)).bfloat16()  # near-uniform = high entropy, worst case
+    old = torch.log_softmax(logits, -1).float()
+    pos = torch.log_softmax(logits.float().log_softmax(-1).bfloat16(), -1).float()
+    s = token_scores(old, pos, torch.zeros(2, 8, dtype=torch.long))
+    assert torch.isfinite(s["alignment"]).all()
+
 # --------------------------------------------------------------- masks
 
 def test_score_valid_mask_requires_success_and_teacher():

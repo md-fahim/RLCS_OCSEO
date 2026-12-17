@@ -119,3 +119,23 @@ def test_main_ppo_redacts_wandb_key():
         assert f'"{name}"' in src, name
     assert 'printable_env["WANDB_API_KEY"] = "<redacted>"' in src
     assert "SWAN" + "LAB" not in src
+
+
+def test_main_ppo_forwards_launcher_env_to_ray_workers():
+    """Review: on an external Ray cluster workers only see runtime_env vars; the launcher's logging env must go too."""
+    src = (ROOT / "third_party/verl/verl/trainer/main_ppo.py").read_text()
+    for name in ("VERL_FILE_LOGGER_PATH", "VERL_FILE_LOGGER_APPEND", "TENSORBOARD_DIR", "VLLM_WORKER_MULTIPROC_METHOD",
+                 "TORCH_NCCL_TRACE_BUFFER_SIZE", "PYTHONUNBUFFERED", "HYDRA_FULL_ERROR", "CUDA_HOME"):
+        assert f'"{name}"' in src, name
+
+
+def test_resume_skips_val_before_train(tmp_path):
+    """Review: each resumed chain job must not repeat the pre-training evaluation (both arms alike)."""
+    rc, out = _dry(tmp_path, f"run_dir={tmp_path / 'fresh'}")
+    assert rc == 0 and "trainer.val_before_train=True" in _cmd(out)
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "latest_checkpointed_iteration.txt").write_text("100")
+    (run / "wandb_run_id.txt").write_text("abc12345\n")
+    rc, out = _dry(tmp_path, f"resume_dir={run}")
+    assert rc == 0 and "trainer.val_before_train=False" in _cmd(out)

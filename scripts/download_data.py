@@ -31,14 +31,44 @@ DATASETS = [
 ]
 
 
+# Any string longer than this outside the prompt / problem text is treated as possible trace text.
+MAX_OTHER_TEXT = 1000
+_PROBLEM_PATHS = {("prompt",), ("extra_info", "problem")}
+
+
+def _check_no_trace_text(table) -> None:
+    """Raise if any string outside the prompt / problem looks like reasoning text (fail closed)."""
+
+    def walk(value, path):
+        if isinstance(value, str):
+            if tuple(p for p in path if not isinstance(p, int))[:2] in _PROBLEM_PATHS or path[:1] == ("prompt",):
+                return
+            if "<think>" in value or len(value) > MAX_OTHER_TEXT:
+                raise ValueError(f"possible reasoning-trace text in field {'.'.join(map(str, path))!r}; refusing "
+                                 "to write it (extend strip_solutions if this field must be kept)")
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, path + (k,))
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                walk(v, path)
+
+    for name in table.column_names:
+        for v in table.column(name).to_pylist():
+            walk(v, (name,))
+
+
 def strip_solutions(table):
-    """Return `table` with every `extra_info.solution` set to "" (schema and other fields unchanged)."""
+    """Return `table` with every `extra_info.solution` set to "" (schema and other fields unchanged).
+
+    Fails closed: raises ValueError if, after stripping, any string outside the prompt and
+    `extra_info.problem` contains `<think>` or is longer than MAX_OTHER_TEXT characters.
+    """
     import pyarrow as pa
 
-    if "extra_info" not in table.column_names:
-        return table
-    col = table.column("extra_info").combine_chunks()
-    if not pa.types.is_struct(col.type) or col.type.get_field_index("solution") < 0:
+    col = table.column("extra_info").combine_chunks() if "extra_info" in table.column_names else None
+    if col is None or not pa.types.is_struct(col.type) or col.type.get_field_index("solution") < 0:
+        _check_no_trace_text(table)
         return table
     fields = [col.type.field(i) for i in range(col.type.num_fields)]
     children = []
@@ -48,7 +78,9 @@ def strip_solutions(table):
             child = pa.array([""] * len(col), type=f.type)
         children.append(child)
     stripped = pa.StructArray.from_arrays(children, fields=fields, mask=col.is_null())
-    return table.set_column(table.column_names.index("extra_info"), table.field("extra_info"), stripped)
+    out = table.set_column(table.column_names.index("extra_info"), table.field("extra_info"), stripped)
+    _check_no_trace_text(out)
+    return out
 
 
 def fetch(repo_id: str, dataset: str, split: str, dst_root: Path, get=None) -> Path:

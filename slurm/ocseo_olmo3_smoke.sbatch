@@ -25,10 +25,11 @@ mkdir -p "$RUN_DIR"
 nvidia-smi --query-gpu=timestamp,index,memory.used,memory.total --format=csv -l 30 > "${RUN_DIR}/gpu_mem.csv" &
 SMI_PID=$!
 trap 'kill $SMI_PID 2>/dev/null || true; ray_down' EXIT
+wandb_check
 ray_up
 
 START_TS=$(date +%s)
 # shellcheck disable=SC2086
 bash scripts/_run_verl.sh "$CONFIG" "run_dir=${RUN_DIR}" $EXTRA_ARGS
 echo "[smoke] wall seconds: $(( $(date +%s) - START_TS ))"
-echo "[smoke] peak GPU MiB: $(awk -F', ' 'NR>1 {gsub(/ MiB/,"",$3); if ($3>m) m=$3} END {print m}' "${RUN_DIR}/gpu_mem.csv")"
+echo "[smoke] peak GPU MiB: $(peak_mib "${RUN_DIR}/gpu_mem.csv")"

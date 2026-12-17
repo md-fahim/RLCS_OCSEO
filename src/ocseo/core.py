@@ -22,9 +22,9 @@ DIRECTIONS = {"soft", "hard", "deadzone"}
 DIRECTION_CONTROLS = {"none", "flip", "shuffle"}
 
 
-# A log-prob row must sum to 1: |logsumexp| below this. A zero-filled row gives log V >= log 2;
-# bf16 rounding of a normalised row stays far below it.
-_NORM_TOL = 1e-2
+# A log-prob row must sum to 1: |logsumexp| below this. A zero-filled row gives log V (>= log 5 in the
+# tests, ~11.5 for OLMo-3); log_softmax on bf16 logits over a 100k vocab reaches ~0.025 on high-entropy rows.
+_NORM_TOL = 0.25
 
 
 def _xlogy_from_logs(prob: torch.Tensor, logp: torch.Tensor) -> torch.Tensor:

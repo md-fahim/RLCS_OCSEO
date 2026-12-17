@@ -39,6 +39,20 @@ def test_strip_solutions_without_solution_field_is_identity():
     assert dd.strip_solutions(t).equals(t)
 
 
+def test_reasoning_text_in_another_field_refuses():
+    """Review: stripping must fail loudly, not pass through, when trace text sits outside extra_info.solution."""
+    t = pa.table({"prompt": [[{"role": "user", "content": "Q1"}]],
+                  "extra_info": [{"index": 0, "problem": "Q1", "answer_trace": "<think>long trace</think>"}]})
+    with pytest.raises(ValueError, match="answer_trace"):
+        dd.strip_solutions(t)
+
+
+def test_long_text_in_another_column_refuses():
+    t = pa.table({"extra_info": [{"index": 0, "problem": "Q", "solution": "x"}], "notes": ["y" * 5000]})
+    with pytest.raises(ValueError, match="notes"):
+        dd.strip_solutions(t)
+
+
 def test_fetch_strips_without_caching(tmp_path, monkeypatch):
     buf = io.BytesIO()
     pq.write_table(_table(), buf)

@@ -93,9 +93,68 @@ def test_sbatch_uses_full_config_and_chains():
     t = (ROOT / "slurm/ocseo_olmo3_h200.sbatch").read_text()
     assert "configs/math_deepmath_ocseo_olmo3/olmo3_7b_think_${ARM}.yaml" in t
     assert "chain_decision" in t and "--dependency=afterany:$SLURM_JOB_ID" in t and "scancel" in t
-    assert "prune_checkpoints.py" in t and "--run-dir" in t and "EXTRA_ARGS" in t
+    assert "finish_run" in t and "EXTRA_ARGS" in t
+    lib = (ROOT / "slurm/lib.sh").read_text()
+    assert "prune_checkpoints.py" in lib and "--run-dir" in lib
 
 
 def test_submit_rejects_unknown_arm():
     r = subprocess.run(["bash", "slurm/submit.sh", "kl"], cwd=ROOT, capture_output=True, text=True)
     assert r.returncode != 0 and "grpo|da_masked" in (r.stdout + r.stderr)
+
+
+def _fake_run(tmp_path, steps=(100, 200, 300)):
+    run = tmp_path / "run"
+    for s in steps:
+        (run / f"global_step_{s}" / "actor").mkdir(parents=True)
+    (run / "latest_checkpointed_iteration.txt").write_text(str(max(steps)))
+    (run / "train_log.txt").write_text("step:1 - x:1\n")
+    (run / "metrics.jsonl").write_text("{}\n")
+    return run
+
+
+def test_finish_run_copies_best_only_and_is_idempotent(tmp_path):
+    run, dest = _fake_run(tmp_path), tmp_path / "results"
+    (run / "pruned_checkpoints.json").write_text('{"best_step": 200, "kept_steps": [200, 300]}')
+    cmd = f"source slurm/lib.sh; OCSEO_PRUNE=true finish_run {run} grpo {dest}"
+    _bash(cmd)
+    out = dest / "grpo" / "run"
+    assert sorted(p.name for p in out.glob("global_step_*")) == ["global_step_200"]
+    assert (out / "metrics.jsonl").exists() and (out / "train_log.txt").exists()
+    assert (run / "train_log.txt").read_text().count("=== grpo exit 0 ===") == 1
+    _bash(cmd)  # second call (e.g. the successor that sees "finished") changes nothing
+    assert (run / "train_log.txt").read_text().count("=== grpo exit 0 ===") == 1
+
+
+def test_finish_run_without_prune_record_copies_latest_only(tmp_path):
+    run, dest = _fake_run(tmp_path), tmp_path / "results"
+    _bash(f"source slurm/lib.sh; OCSEO_PRUNE=false finish_run {run} da_masked {dest}")
+    assert sorted(p.name for p in (dest / "da_masked" / "run").glob("global_step_*")) == ["global_step_300"]
+
+
+def test_peak_mib_is_numeric(tmp_path):
+    csv = tmp_path / "gpu.csv"
+    csv.write_text("timestamp, index, memory.used [MiB], memory.total [MiB]\n"
+                   "t, 0, 120000 MiB, 143771 MiB\nt, 1, 95000 MiB, 143771 MiB\n")
+    assert _bash(f"source slurm/lib.sh; peak_mib {csv}").strip() == "120000"
+
+
+def test_wandb_unreachable_goes_offline():
+    out = _bash("source slurm/lib.sh; OCSEO_WANDB_URL=http://127.0.0.1:9 wandb_check; echo mode=$WANDB_MODE")
+    assert "mode=offline" in out
+
+
+def test_ray_tmpdir_is_per_job_not_inherited():
+    out = _bash("source slurm/lib.sh; RAY_TMPDIR=/tmp/ray_old SLURM_JOB_ID=42 ray_tmpdir")
+    assert out.strip() == "/tmp/ray_42"
+
+
+def test_ray_port_is_per_job():
+    a = _bash("source slurm/lib.sh; SLURM_JOB_ID=587258 ray_port").strip()
+    b = _bash("source slurm/lib.sh; SLURM_JOB_ID=587259 ray_port").strip()
+    assert a != b and 20000 <= int(a) < 30000
+
+
+def test_sbatch_finishes_from_both_paths():
+    t = (ROOT / "slurm/ocseo_olmo3_h200.sbatch").read_text()
+    assert t.count("finish_run") >= 2  # after training and when a successor finds the run finished

@@ -16,7 +16,7 @@
 # Each job submits its successor first (afterany dependency), so the run survives the 2-day
 # limit; the successor resumes from the latest checkpoint. When the run reaches its
 # total_training_steps the job cancels the successor, prunes checkpoints (best + latest) and
-# copies the kept results to ~/work/ocseo/results/<arm>/<run tag>/.
+# copies the logs and the best checkpoint to ~/work/ocseo/results/<arm>/<run tag>/ (finish_run).
 set -eo pipefail
 
 : "${REPO:?}" "${ARM:?}" "${RUN_DIR:?}"
@@ -37,7 +37,12 @@ echo "[chain] job ${SLURM_JOB_ID} arm=${ARM} index=${CHAIN_INDEX} run_dir=${RUN_
 
 mapfile -t DECISION < <(chain_decision "$RUN_DIR" "$TOTAL" "$PREV_START_STEP" "$STALLS" "$CHAIN_INDEX" "$MAX_CHAIN")
 NEW_STALLS="${DECISION[1]#stalls=}"
-if [ "${DECISION[0]}" != "run" ]; then
+RESULTS="$HOME/work/ocseo/results"
+if [ "${DECISION[0]}" = "finished" ]; then
+    echo "[chain] run already at step $(ckpt_step "$RUN_DIR"); finishing (idempotent), not training"
+    finish_run "$RUN_DIR" "$ARM" "$RESULTS"
+    exit 0
+elif [ "${DECISION[0]}" != "run" ]; then
     echo "[chain] ${DECISION[0]} at step $(ckpt_step "$RUN_DIR"); not training, not resubmitting"
     exit 0
 fi
@@ -50,6 +55,7 @@ NEXT_ID=$(sbatch --parsable --job-name="$SLURM_JOB_NAME" --output="${RUN_DIR}/sl
 echo "[chain] successor ${NEXT_ID} queued (afterany:${SLURM_JOB_ID})"
 
 trap ray_down EXIT
+wandb_check
 ray_up
 
 if [ "$START" -gt 0 ]; then
@@ -65,20 +71,10 @@ set -e
 END=$(ckpt_step "$RUN_DIR")
 echo "[chain] launcher exit ${RC}; checkpoint ${START} -> ${END}"
 
-if [ "$RC" -eq 0 ] && [ "$END" -ge "$TOTAL" ]; then
-    echo "=== ${ARM} exit 0 ===" >> "${RUN_DIR}/train_log.txt"
+# Finish once the run reached its step count, even if teardown returned non-zero.
+if [ "$END" -ge "$TOTAL" ]; then
     scancel "$NEXT_ID" || true
-    python scripts/prune_checkpoints.py --log "${RUN_DIR}/train_log.txt" --name "$ARM" --run-dir "$RUN_DIR" || \
-        echo "[chain] prune refused; all checkpoints kept"
-    DEST="$HOME/work/ocseo/results/${ARM}/$(basename "$RUN_DIR")"
-    mkdir -p "$DEST"
-    for item in train_log.txt metrics.jsonl tensorboard_log config.yaml wandb_run_id.txt pruned_checkpoints.json \
-                latest_checkpointed_iteration.txt; do
-        [ -e "${RUN_DIR}/${item}" ] && rsync -a "${RUN_DIR}/${item}" "$DEST/"
-    done
-    for d in "${RUN_DIR}"/global_step_*; do
-        [ -d "$d" ] && rsync -a "$d" "$DEST/"
-    done
-    echo "[chain] finished; results in ${DEST}"
+    finish_run "$RUN_DIR" "$ARM" "$RESULTS"
+    RC=0
 fi
 exit "$RC"

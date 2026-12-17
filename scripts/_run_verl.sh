@@ -417,6 +417,7 @@ if [ -n "$RESUME_DIR" ] && [ "$RESUME_DIR" != "None" ]; then
     TEE_ARGS=(-a)
     RESUME_ARGS+=(trainer.resume_mode=auto)
     export VERL_FILE_LOGGER_APPEND=1
+    VAL_BEFORE=False   # the pre-training evaluation ran in the first job; do not repeat it per resume
     WANDB_RESUME_MODE=must
     if [ "$USE_WANDB_LOWER" = "true" ]; then
         if [ ! -s "$DIR/wandb_run_id.txt" ]; then
