@@ -1,4 +1,4 @@
-"""No file outside the vendored veRL names prohibited model families or the SwanLab service."""
+"""No file outside the vendored veRL names the prohibited model families or the removed logging service."""
 
 import pathlib
 import re
