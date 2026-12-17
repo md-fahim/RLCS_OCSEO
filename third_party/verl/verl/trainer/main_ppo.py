@@ -68,10 +68,13 @@ def run_ppo(config, task_runner_class=None) -> None:
         # runtime without storing either value in the Hydra config.
         for env_name in (
             "PYTHONPATH",
-            "SWANLAB_API_KEY",
-            "SWANLAB_RUN_ID",
-            "SWANLAB_RESUME",
-            "SWANLAB_RUN_ID_RECORD_FILE",
+            "WANDB_API_KEY",
+            "WANDB_RUN_ID",
+            "WANDB_RESUME",
+            "WANDB_MODE",
+            "WANDB_DIR",
+            "HF_HOME",
+            "HF_HUB_OFFLINE",
             "HTTP_PROXY",
             "HTTPS_PROXY",
             "NO_PROXY",
@@ -99,8 +102,8 @@ def run_ppo(config, task_runner_class=None) -> None:
         ray_init_kwargs = OmegaConf.create({**ray_init_kwargs, "runtime_env": runtime_env})
         printable_ray_init_kwargs = OmegaConf.to_container(ray_init_kwargs)
         printable_env = printable_ray_init_kwargs.get("runtime_env", {}).get("env_vars", {})
-        if "SWANLAB_API_KEY" in printable_env:
-            printable_env["SWANLAB_API_KEY"] = "<redacted>"
+        if "WANDB_API_KEY" in printable_env:
+            printable_env["WANDB_API_KEY"] = "<redacted>"
         print(f"ray init kwargs: {printable_ray_init_kwargs}")
         ray.init(**OmegaConf.to_container(ray_init_kwargs))
 

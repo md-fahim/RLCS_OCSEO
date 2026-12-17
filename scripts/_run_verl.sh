@@ -1,9 +1,19 @@
 #!/bin/bash
 set -eo pipefail
 
-# Export credentials before enabling xtrace so secrets are not copied into
-# persistent driver logs.
-export SWANLAB_API_KEY=${SWANLAB_API_KEY:-""}
+# Load secrets (WANDB_API_KEY) from the repo-root .env BEFORE enabling xtrace, so they are
+# never copied into logs. Variables already in the environment win over the file.
+_OCSEO_ENV_FILE="${OCSEO_ENV_FILE:-$(cd "$(dirname "$0")/.." && pwd)/.env}"
+if [ -f "$_OCSEO_ENV_FILE" ]; then
+    _WANDB_KEY_PRESET="${WANDB_API_KEY-__unset__}"
+    set -a
+    # shellcheck disable=SC1090
+    . "$_OCSEO_ENV_FILE"
+    set +a
+    if [ "$_WANDB_KEY_PRESET" != "__unset__" ]; then export WANDB_API_KEY="$_WANDB_KEY_PRESET"; fi
+    unset _WANDB_KEY_PRESET
+fi
+if [ -n "${WANDB_API_KEY:-}" ]; then _HAVE_WANDB_KEY=true; else _HAVE_WANDB_KEY=false; fi
 set -x
 
 # Base script: reads all params from a YAML config and launches verl training.
@@ -31,7 +41,7 @@ export PYTHONPATH="$(pwd)/third_party/verl:$(pwd):${PYTHONPATH}"
 Y() { python3 -c "import yaml; c=yaml.safe_load(open('$CONFIG')); print(c.get('$1','${2:-}'))"; }
 
 METHOD=$(Y method grpo)
-MODEL_PATH=$(Y model_path Qwen/Qwen3-1.7B)
+MODEL_PATH=$(Y model_path allenai/Olmo-3-7B-Think)
 USE_LORA=$(Y use_lora true)
 LORA_R=$(Y lora_r 64)
 LORA_ALPHA=$(Y lora_alpha 128)
@@ -53,7 +63,7 @@ TEMP=$(Y temperature 1.0)
 TOP_P=$(Y top_p 0.95)
 TOP_K=$(Y top_k_sampling 20)
 GPU_MEM=$(Y vllm_gpu_memory_utilization 0.6)
-TP=$(Y vllm_tensor_parallel_size 2)
+TP=$(Y vllm_tensor_parallel_size 1)
 STUDENT_ENABLE_THINKING=$(Y student_enable_thinking false)
 VAL_ENABLE_THINKING=$(Y val_enable_thinking true)
 VAL_DO_SAMPLE=$(Y val_do_sample true)
@@ -69,9 +79,9 @@ PROJECT=$(Y project_name rlcsd)
 EXPERIMENT_NAME=$(Y experiment_name ${METHOD})
 OUTPUT_DIR=$(Y output_dir "")
 VAL_BEFORE=$(Y val_before_train false)
-USE_SWANLAB=$(Y use_swanlab true)
+USE_WANDB=$(Y use_wandb false)
 PRIVILEGED_TEXT_MODE=$(Y privileged_text_mode solution_answer)
-PRIVILEGED_TEXT_SOURCE=$(Y privileged_text_source gt_cot)
+PRIVILEGED_TEXT_SOURCE=$(Y privileged_text_source self_rollout)
 DEFAULT_CORRECT_PRIVILEGED_HINT_SOURCE=gt_cot
 case "$METHOD" in
     opsd_ectr|rlsd_ectr) DEFAULT_CORRECT_PRIVILEGED_HINT_SOURCE=gt_cot ;;
@@ -81,7 +91,9 @@ CORRECT_PRIVILEGED_HINT_SOURCE=$(Y correct_privileged_hint_source "$DEFAULT_CORR
 TEACHER_MODEL_PATH=$(Y teacher_model_path "")
 TEACHER_ENABLE_RESOURCE_POOL=$(Y teacher_enable_resource_pool false)
 TEACHER_N_GPUS_PER_NODE=$(Y teacher_n_gpus_per_node 0)
-N_GPUS_PER_NODE=$(Y n_gpus_per_node 8)
+N_GPUS_PER_NODE=$(Y n_gpus_per_node 2)
+NNODES=$(Y nnodes 1)
+TOTAL_STEPS=$(Y total_training_steps "")
 TEACHER_TP_SIZE=$(Y teacher_tp_size 1)
 TEACHER_GPU_MEM=$(Y teacher_gpu_memory_utilization 0.3)
 DISTILL_LOSS_MODE=$(Y distillation_loss_mode k1)
@@ -114,9 +126,13 @@ ROPE_SCALING_ORIGINAL_MAX_POSITION_EMBEDDINGS=$(Y rope_scaling_original_max_posi
 KL_LOSS_COEF=$(Y kl_loss_coef "")
 SEED=$(Y seed "")
 RESUME_DIR=""
-SWANLAB_RUN_ID_OVERRIDE=""
+FRESH_RUN_DIR=""
 
-NUM_DP=$((N_GPUS_PER_NODE / TP))
+if [ $((NNODES * N_GPUS_PER_NODE % TP)) -ne 0 ]; then
+    echo "nnodes*n_gpus_per_node (${NNODES}*${N_GPUS_PER_NODE}) is not divisible by vllm TP ${TP}" >&2
+    exit 1
+fi
+NUM_DP=$((NNODES * N_GPUS_PER_NODE / TP))   # data-parallel ranks across all nodes
 ROLLOUT_BATCH=$((BS * NUM_DP))                    # prompts per rollout
 ROLLOUT_SAMPLES=$((ROLLOUT_BATCH * GROUP_SIZE))    # samples per rollout
 
@@ -141,7 +157,7 @@ fi
 LOGPROB_MAX_SEQ_LEN=$((MAX_PROMPT + LOGPROB_MAX_RESP))
 ROLLOUT_MAX_BATCHED_TOKENS=${VAL_MAX_SEQ_LEN}
 
-USE_SWANLAB_LOWER=$(echo "$USE_SWANLAB" | tr '[:upper:]' '[:lower:]')
+USE_WANDB_LOWER=$(echo "$USE_WANDB" | tr '[:upper:]' '[:lower:]')
 USE_LORA_LOWER=$(echo "$USE_LORA" | tr '[:upper:]' '[:lower:]')
 USE_CUSTOM_REWARD_FUNCTION_LOWER=$(echo "$USE_CUSTOM_REWARD_FUNCTION" | tr '[:upper:]' '[:lower:]')
 
@@ -170,12 +186,14 @@ if [ -z "$OUTPUT_DIR" ] || [ "$OUTPUT_DIR" = "None" ]; then
 fi
 
 LOGGER='["console","tensorboard","file"]'
-if [ "$USE_SWANLAB_LOWER" = "true" ]; then
-    LOGGER='["console","tensorboard","file","swanlab"]'
-fi
-
-if [ "$USE_SWANLAB_LOWER" = "true" ] && [ -z "${SWANLAB_API_KEY}" ]; then
-    echo "Warning: SWANLAB_API_KEY is empty; swanlab logging requires existing login state or an exported key" >&2
+if [ "$USE_WANDB_LOWER" = "true" ]; then
+    LOGGER='["console","tensorboard","file","wandb"]'
+    if [ "$_HAVE_WANDB_KEY" = "true" ]; then
+        echo "WANDB_API_KEY set"
+    else
+        echo "Warning: WANDB_API_KEY not set (env or .env); logging W&B offline (WANDB_MODE=offline), sync later with 'wandb sync'" >&2
+        export WANDB_MODE=offline
+    fi
 fi
 
 LORA_ARGS=(
@@ -196,8 +214,8 @@ for arg in "$@"; do
         resume_dir=*|+resume_dir=*)
             RESUME_DIR="${arg#*=}"
             ;;
-        swanlab_run_id=*|+swanlab_run_id=*)
-            SWANLAB_RUN_ID_OVERRIDE="${arg#*=}"
+        run_dir=*|+run_dir=*)
+            FRESH_RUN_DIR="${arg#*=}"
             ;;
         train_dataset=*|+train_dataset=*)
             TRAIN_DATASET="${arg#*=}"
@@ -377,52 +395,11 @@ print(os.path.abspath(sys.argv[1]))
 PY
 }
 
-discover_swanlab_run_id() {
-    python3 - "$1" "$2" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-run_dir = Path(sys.argv[1]).resolve()
-experiment_name = sys.argv[2]
-
-record_path = run_dir / "swanlab_run_id.txt"
-if record_path.exists():
-    run_id = record_path.read_text(encoding="utf-8").strip()
-    if run_id:
-        print(run_id)
-        raise SystemExit(0)
-
-swanlog_root = Path("swanlog")
-if not swanlog_root.exists():
-    raise SystemExit(0)
-
-candidates = sorted(swanlog_root.glob("run-*/backup.swanlab"), key=lambda path: path.stat().st_mtime, reverse=True)
-for backup_path in candidates:
-    try:
-        with backup_path.open("r", encoding="utf-8", errors="ignore") as handle:
-            for _ in range(32):
-                line = handle.readline()
-                if not line:
-                    break
-                json_start = line.find("{")
-                if json_start < 0:
-                    continue
-                payload = json.loads(line[json_start:])
-                if payload.get("model_type") != "Experiment":
-                    continue
-                data = payload.get("data", {})
-                if data.get("name") == experiment_name and data.get("id"):
-                    print(data["id"])
-                    raise SystemExit(0)
-                break
-    except Exception:
-        continue
-PY
-}
 
 TEE_ARGS=()
 RESUME_ARGS=()
+DRY_RUN=${DRY_RUN:-0}
+new_wandb_id() { python3 -c "import secrets; print(secrets.token_hex(4))"; }
 
 if [ -n "$RESUME_DIR" ] && [ "$RESUME_DIR" != "None" ]; then
     DIR="$(resolve_abs_path "${RESUME_DIR%/}")"
@@ -440,47 +417,46 @@ if [ -n "$RESUME_DIR" ] && [ "$RESUME_DIR" != "None" ]; then
     TEE_ARGS=(-a)
     RESUME_ARGS+=(trainer.resume_mode=auto)
     export VERL_FILE_LOGGER_APPEND=1
-
-    if [ "$USE_SWANLAB_LOWER" = "true" ]; then
-        export SWANLAB_RUN_ID_RECORD_FILE="${DIR}/swanlab_run_id.txt"
-        if [ -n "$SWANLAB_RUN_ID_OVERRIDE" ] && [ "$SWANLAB_RUN_ID_OVERRIDE" != "None" ]; then
-            export SWANLAB_RUN_ID="$SWANLAB_RUN_ID_OVERRIDE"
-        else
-            SWANLAB_RUN_ID_FOUND="$(discover_swanlab_run_id "$DIR" "$EXP")"
-            if [ -z "$SWANLAB_RUN_ID_FOUND" ]; then
-                echo "Failed to discover SwanLab run id for ${EXP}. Pass swanlab_run_id=<run_id>." >&2
-                exit 1
-            fi
-            export SWANLAB_RUN_ID="$SWANLAB_RUN_ID_FOUND"
-            printf '%s\n' "$SWANLAB_RUN_ID_FOUND" > "${DIR}/swanlab_run_id.txt"
+    WANDB_RESUME_MODE=must
+    if [ "$USE_WANDB_LOWER" = "true" ]; then
+        if [ ! -s "$DIR/wandb_run_id.txt" ]; then
+            echo "Cannot resume W&B run: $DIR/wandb_run_id.txt is missing" >&2
+            exit 1
         fi
-        export SWANLAB_RESUME=must
-    else
-        unset SWANLAB_RUN_ID
-        unset SWANLAB_RESUME
-        unset SWANLAB_RUN_ID_RECORD_FILE
+        WANDB_ID="$(tr -d '[:space:]' < "$DIR/wandb_run_id.txt")"
     fi
 else
-    TS=$(date +%Y%m%d.%H%M%S)
-    EXP="${EXPERIMENT_NAME}-${TS}"
-    DIR="${OUTPUT_DIR%/}/${TS}"
-    mkdir -p "$DIR"
-    cp "$CONFIG" "$DIR/config.yaml"
-    unset VERL_FILE_LOGGER_APPEND
-    if [ "$USE_SWANLAB_LOWER" = "true" ]; then
-        unset SWANLAB_RUN_ID
-        unset SWANLAB_RESUME
-        export SWANLAB_RUN_ID_RECORD_FILE="${DIR}/swanlab_run_id.txt"
+    if [ -n "$FRESH_RUN_DIR" ] && [ "$FRESH_RUN_DIR" != "None" ]; then
+        DIR="$(resolve_abs_path "${FRESH_RUN_DIR%/}")"
+        if [ -f "$DIR/latest_checkpointed_iteration.txt" ]; then
+            echo "run_dir=$DIR already holds a checkpoint; pass resume_dir=$DIR to continue it" >&2
+            exit 1
+        fi
+        EXP="${EXPERIMENT_NAME}-$(basename "$DIR")"
     else
-        unset SWANLAB_RUN_ID
-        unset SWANLAB_RESUME
-        unset SWANLAB_RUN_ID_RECORD_FILE
+        TS=$(date +%Y%m%d.%H%M%S)
+        EXP="${EXPERIMENT_NAME}-${TS}"
+        DIR="${OUTPUT_DIR%/}/${TS}"
+    fi
+    unset VERL_FILE_LOGGER_APPEND
+    WANDB_RESUME_MODE=allow
+    WANDB_ID="$(new_wandb_id)"
+    if [ "$DRY_RUN" != "1" ]; then
+        mkdir -p "$DIR"
+        cp "$CONFIG" "$DIR/config.yaml"
+        if [ "$USE_WANDB_LOWER" = "true" ]; then printf '%s\n' "$WANDB_ID" > "$DIR/wandb_run_id.txt"; fi
     fi
 fi
 
+if [ "$USE_WANDB_LOWER" = "true" ]; then
+    export WANDB_RUN_ID="$WANDB_ID" WANDB_RESUME="$WANDB_RESUME_MODE" WANDB_DIR="$DIR"
+fi
+
+if [ "$DRY_RUN" != "1" ]; then
 mkdir -p "$DIR"
 if [ "$(resolve_abs_path "$CONFIG")" != "$(resolve_abs_path "$DIR/config.yaml")" ]; then
     cp "$CONFIG" "$DIR/config.yaml"
+fi
 fi
 export TENSORBOARD_DIR="${DIR}/tensorboard_log/"
 export VERL_FILE_LOGGER_PATH="${DIR}/metrics.jsonl"
@@ -582,7 +558,12 @@ if [ -z "$WORKER_IMPL" ] || [ "$WORKER_IMPL" = "None" ]; then
     esac
 fi
 
-python3 -m $MAIN \
+STEPS_ARGS=()
+if [ -n "$TOTAL_STEPS" ] && [ "$TOTAL_STEPS" != "None" ]; then
+    STEPS_ARGS+=(trainer.total_training_steps=${TOTAL_STEPS})
+fi
+
+CMD=(python3 -m $MAIN \
     algorithm.adv_estimator=grpo \
     algorithm.use_kl_in_reward=False \
     "${RESUME_ARGS[@]}" \
@@ -594,10 +575,11 @@ python3 -m $MAIN \
     trainer.experiment_name=${EXP} \
     trainer.default_local_dir=${DIR} \
     trainer.n_gpus_per_node=${N_GPUS_PER_NODE} \
-    trainer.nnodes=1 \
+    trainer.nnodes=${NNODES} \
     trainer.save_freq=${SAVE_STEPS} \
     trainer.test_freq=${EVAL_STEPS} \
     trainer.total_epochs=${NUM_EPOCHS} \
+    "${STEPS_ARGS[@]}" \
     data.train_files=${TRAIN_FILES} \
     data.val_files=${VAL_FILES} \
     data.train_batch_size=${ROLLOUT_BATCH} \
@@ -663,5 +645,13 @@ python3 -m $MAIN \
     ${ROLLOUT_CORR} \
     ${SEED_ARGS} \
     "${DISTILL_ARGS[@]}" \
-    "${HYDRA_ARGS[@]}" \
-    2>&1 | tee "${TEE_ARGS[@]}" "${DIR}/train_log.txt"
+    "${HYDRA_ARGS[@]}")
+
+if [ "$DRY_RUN" = "1" ]; then
+    { set +x; } 2>/dev/null
+    echo "DRY_RUN: ${CMD[*]}"
+    echo "DRY_RUN_ENV: WANDB_RUN_ID=${WANDB_RUN_ID:-} WANDB_RESUME=${WANDB_RESUME:-}"
+    exit 0
+fi
+
+"${CMD[@]}" 2>&1 | tee "${TEE_ARGS[@]}" "${DIR}/train_log.txt"

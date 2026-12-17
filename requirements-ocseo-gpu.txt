@@ -25,6 +25,5 @@ pyarrow==25.0.1
 pandas==2.3.3
 numpy==2.2.6
 wandb==0.31.3
-swanlab==0.10.7
 dill==0.4.0
 pytest==9.2.0
