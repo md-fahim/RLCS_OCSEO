@@ -39,7 +39,7 @@ def test_dry_run_multi_node_batch(tmp_path):
     rc, out = _dry(tmp_path, f"run_dir={tmp_path / 'run'}")
     assert rc == 0, out
     cmd = _cmd(out)
-    for frag in ("trainer.nnodes=2", "trainer.n_gpus_per_node=2", "data.train_batch_size=64",
+    for frag in ("trainer.nnodes=4", "trainer.n_gpus_per_node=2", "data.train_batch_size=64",
                  "actor_rollout_ref.actor.ppo_mini_batch_size=16", "trainer.total_training_steps=500",
                  "trainer.save_freq=25", "trainer.test_freq=50",
                  "actor_rollout_ref.model.path=allenai/Olmo-3-7B-Think", "privileged_text_source=self_rollout"):
@@ -107,7 +107,7 @@ def test_smoke_config_is_single_node(tmp_path):
     rc, out = _dry(tmp_path, f"run_dir={tmp_path / 'run'}", cfg=SMOKE)
     assert rc == 0, out
     cmd = _cmd(out)
-    for frag in ("trainer.nnodes=1", "data.train_batch_size=32", "trainer.total_training_steps=4"):
+    for frag in ("trainer.nnodes=1", "data.train_batch_size=16", "trainer.total_training_steps=4"):
         assert frag in cmd, frag
     assert '"wandb"' not in cmd
 

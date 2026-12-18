@@ -4,7 +4,7 @@ use_lora: false
 model_path: allenai/Olmo-3-7B-Think
 learning_rate: 1.0e-06
 num_epochs: 30
-per_device_batch_size: 16
+per_device_batch_size: 8
 group_size: 8
 ppo_mini_batch_size: 16
 max_grad_norm: 1.0
@@ -37,7 +37,7 @@ privileged_text_source: self_rollout
 privileged_text_mode: solution_answer
 vllm_gpu_memory_utilization: 0.6
 vllm_tensor_parallel_size: 1
-nnodes: 2
+nnodes: 4
 n_gpus_per_node: 2
 use_legacy_worker_impl: enable
 kl_loss_coef: 0.001

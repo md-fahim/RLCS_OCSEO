@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 #SBATCH --account=xdu
 #SBATCH --partition=h200
-#SBATCH --nodes=2
+#SBATCH --nodes=4
 #SBATCH --ntasks-per-node=1
 #SBATCH --gres=gpu:2
 #SBATCH --cpus-per-task=32
 #SBATCH --mem=300G
 #SBATCH --time=2-00:00:00
 #
-# One link of the OLMo-3 DA-OCSEO training chain on 2 Juno H200 nodes x 2 GPUs.
+# One link of the OLMo-3 DA-OCSEO training chain on 4 Juno H200 nodes x 2 GPUs.
 # Submit with `bash slurm/submit.sh <grpo|da_masked>`; it sets these variables:
 #   REPO, ARM, RUN_DIR, CHAIN_INDEX (0 for the first job), PREV_START_STEP (-1), STALLS (0)
 # Optional: EXTRA_ARGS (extra launcher/hydra overrides, space-separated), MAX_CHAIN (default 12).

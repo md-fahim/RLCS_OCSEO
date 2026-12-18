@@ -27,13 +27,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# 64 prompts x 8 rollouts per step = 16 prompts/GPU x 4 GPUs; minibatch 16 prompts => 4 updates/step.
+# 64 prompts x 8 rollouts per step = 8 prompts/GPU x 8 GPUs (4 nodes); minibatch 16 prompts => 4 updates/step.
 OLMO3 = {
     "use_lora": False,
     "model_path": "allenai/Olmo-3-7B-Think",
     "learning_rate": 1e-6,
     "num_epochs": 30,
-    "per_device_batch_size": 16,
+    "per_device_batch_size": 8,
     "group_size": 8,
     "ppo_mini_batch_size": 16,
     "max_grad_norm": 1.0,
@@ -70,7 +70,7 @@ OLMO3 = {
     "privileged_text_mode": "solution_answer",
     "vllm_gpu_memory_utilization": 0.6,
     "vllm_tensor_parallel_size": 1,
-    "nnodes": 2,
+    "nnodes": 4,
     "n_gpus_per_node": 2,
     "use_legacy_worker_impl": "enable",
     "kl_loss_coef": 0.001,

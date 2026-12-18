@@ -52,8 +52,8 @@ def test_full_suite_settings():
         assert c["train_dataset"] == "deepmath_filtered_level7_10" and c["val_dataset"] == "amc23,aime24,aime25"
         assert (c["max_prompt_length"], c["max_completion_length"], c["val_max_completion_length"]) == (2048, 16384, 38912)
         assert c["actor_max_token_len_per_gpu"] == 40960
-        assert (c["nnodes"], c["n_gpus_per_node"], c["vllm_tensor_parallel_size"]) == (2, 2, 1)
-        assert (c["per_device_batch_size"], c["group_size"], c["ppo_mini_batch_size"]) == (16, 8, 16)
+        assert (c["nnodes"], c["n_gpus_per_node"], c["vllm_tensor_parallel_size"]) == (4, 2, 1)
+        assert (c["per_device_batch_size"], c["group_size"], c["ppo_mini_batch_size"]) == (8, 8, 16)
         assert (c["total_training_steps"], c["eval_steps"], c["save_steps"]) == (500, 50, 25)
         assert (c["top_p"], c["top_k_sampling"], c["temperature"]) == (1.0, -1, 1.0)
         assert (c["val_n"], c["val_temperature"], c["val_top_p"], c["val_top_k"]) == (12, 0.6, 0.95, 20)

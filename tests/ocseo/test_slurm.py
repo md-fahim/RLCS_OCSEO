@@ -73,7 +73,7 @@ def test_sourcing_lib_has_no_side_effects(tmp_path):
 
 def test_sbatch_headers():
     h = _sbatch_directives("slurm/ocseo_olmo3_h200.sbatch")
-    want = {"partition": "h200", "nodes": "2", "ntasks-per-node": "1", "gres": "gpu:2",
+    want = {"partition": "h200", "nodes": "4", "ntasks-per-node": "1", "gres": "gpu:2",
             "cpus-per-task": "32", "mem": "300G", "time": "2-00:00:00", "account": "xdu"}
     assert {k: h.get(k) for k in want} == want
     s = _sbatch_directives("slurm/ocseo_olmo3_smoke.sbatch")

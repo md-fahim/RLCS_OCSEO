@@ -4,7 +4,7 @@ use_lora: false
 model_path: allenai/Olmo-3-7B-Think
 learning_rate: 1.0e-06
 num_epochs: 30
-per_device_batch_size: 16
+per_device_batch_size: 8
 group_size: 8
 ppo_mini_batch_size: 16
 max_grad_norm: 1.0
