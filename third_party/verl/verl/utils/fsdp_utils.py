@@ -451,6 +451,11 @@ def get_fsdp_full_state_dict(model: torch.nn.Module, offload_to_cpu: bool = True
         raise NotImplementedError(f"Unknown FSDP version {fsdp_version}")
 
 
+def stage_full_state(full_state: dict, device) -> dict:
+    """Copy every tensor of a state dict to `device`; other values pass through."""
+    return {k: (v.to(device) if torch.is_tensor(v) else v) for k, v in full_state.items()}
+
+
 def fsdp2_load_full_state_dict(model: torch.nn.Module, full_state: dict, device_mesh=None, cpu_offload=None):
     """
     Loads the full state dict (could be only on rank 0) into the sharded model. This is done by broadcasting the
@@ -470,7 +475,11 @@ def fsdp2_load_full_state_dict(model: torch.nn.Module, full_state: dict, device_
 
     # To broadcast, it needs to be instantiated in the GPU.
     if dist.get_rank() == 0:
-        model = model.to(device=get_device_id(), non_blocking=True)
+        model = model.to(device=get_device_id())
+        # Stage the whole state on the GPU before any collective: pageable host->device copies interleaved
+        # with the NCCL broadcasts deadlocked intermittently on Juno's 2x H200 NVL nodes (GPUs on separate sockets).
+        full_state = stage_full_state(full_state, get_device_id())
+        torch.cuda.synchronize()
     else:
         model = model.to_empty(device=get_device_id())
 
