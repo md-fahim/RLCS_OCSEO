@@ -145,6 +145,12 @@ def get_vl_model_vision_tower(vl_model_instance):
 
 @deprecated("legacy worker implementation is deprecated and will be removed in v0.8.0")
 
+
+def fsdp2_mixed_precision(param_dtype, reduce_dtype):
+    """FSDP2 policy without input casting. OLMo-3's rotary cos/sin are fp32; FSDP2 casts module inputs on forward
+    but not on activation-checkpoint recompute, so casting made saved (bf16) and recomputed (fp32) tensors differ."""
+    return MixedPrecisionPolicy(param_dtype=param_dtype, reduce_dtype=reduce_dtype, cast_forward_inputs=False)
+
 def ref_param_offload(role, fsdp_config) -> bool:
     """CPU-offload the ref model's params unless its fsdp_config.param_offload is False. Never for the actor."""
     return role != "actor" and bool(fsdp_config.get("param_offload", True))
@@ -628,9 +634,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
             )
         elif fsdp_strategy == "fsdp2":
             assert CPUOffloadPolicy is not None, "PyTorch version >= 2.4 is required for using fully_shard API (FSDP2)"
-            mp_policy = MixedPrecisionPolicy(
-                param_dtype=param_dtype, reduce_dtype=reduce_dtype, cast_forward_inputs=True
-            )
+            mp_policy = fsdp2_mixed_precision(param_dtype, reduce_dtype)
             if role == "actor" and fsdp_config.offload_policy:
                 cpu_offload = CPUOffloadPolicy(pin_memory=True)
                 self._is_offload_param = False
@@ -1585,9 +1589,7 @@ class CriticWorker(Worker, DistProfilerExtension):
             )
         elif config.strategy == "fsdp2":
             assert CPUOffloadPolicy is not None, "PyTorch version >= 2.4 is required for using fully_shard API (FSDP2)"
-            mp_policy = MixedPrecisionPolicy(
-                param_dtype=param_dtype, reduce_dtype=reduce_dtype, cast_forward_inputs=True
-            )
+            mp_policy = fsdp2_mixed_precision(param_dtype, reduce_dtype)
             offload_policy = None
             if fsdp_config.offload_policy:
                 self._is_offload_param = False
