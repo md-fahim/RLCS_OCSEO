@@ -85,6 +85,7 @@ def run_ppo(config, task_runner_class=None) -> None:
             "HYDRA_FULL_ERROR",
             "CUDA_HOME",
             "CPATH",
+            "NCCL_P2P_DISABLE",
             "HTTP_PROXY",
             "HTTPS_PROXY",
             "NO_PROXY",

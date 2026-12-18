@@ -162,4 +162,6 @@ job_env() {
         return 1
     fi
     export CPATH="$inc${CPATH:+:$CPATH}"
+    # NCCL P2P/CUMEM between the socket-separated GPUs (topology SYS) deadlocked the FSDP2 broadcast; use SHM.
+    export NCCL_P2P_DISABLE="${NCCL_P2P_DISABLE:-1}"
 }

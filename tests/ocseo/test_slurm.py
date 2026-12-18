@@ -181,3 +181,16 @@ def test_job_env_fails_without_python_headers(tmp_path):
                         f"OCSEO_PY_INCLUDE={tmp_path / 'missing'}; source slurm/lib.sh; job_env"],
                        cwd=ROOT, capture_output=True, text=True, timeout=30)
     assert r.returncode != 0 and "Python.h" in r.stderr
+
+
+def test_job_env_disables_nccl_p2p(tmp_path):
+    # NCCL's P2P/CUMEM path between the two socket-separated H200s deadlocked the FSDP2 weight broadcast.
+    inc = tmp_path / "inc"
+    inc.mkdir()
+    (inc / "Python.h").touch()
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "activate").write_text("")
+    out = _bash(f"module() {{ :; }}; unset NCCL_P2P_DISABLE; export OCSEO_VENV={venv.parent} OCSEO_PY_INCLUDE={inc}; "
+                "source slurm/lib.sh; job_env; echo $NCCL_P2P_DISABLE")
+    assert out.strip() == "1"

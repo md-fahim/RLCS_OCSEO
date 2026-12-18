@@ -125,7 +125,7 @@ def test_main_ppo_forwards_launcher_env_to_ray_workers():
     """Review: on an external Ray cluster workers only see runtime_env vars; the launcher's logging env must go too."""
     src = (ROOT / "third_party/verl/verl/trainer/main_ppo.py").read_text()
     for name in ("VERL_FILE_LOGGER_PATH", "VERL_FILE_LOGGER_APPEND", "TENSORBOARD_DIR", "VLLM_WORKER_MULTIPROC_METHOD",
-                 "TORCH_NCCL_TRACE_BUFFER_SIZE", "PYTHONUNBUFFERED", "HYDRA_FULL_ERROR", "CUDA_HOME", "CPATH"):
+                 "TORCH_NCCL_TRACE_BUFFER_SIZE", "PYTHONUNBUFFERED", "HYDRA_FULL_ERROR", "CUDA_HOME", "CPATH", "NCCL_P2P_DISABLE"):
         assert f'"{name}"' in src, name
 
 
