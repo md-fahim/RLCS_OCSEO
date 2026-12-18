@@ -8,7 +8,7 @@ Suites
   math_deepmath_ocseo_olmo3        Olmo-3-7B-Think, thinking on, DeepMath level 7-10 with
                                    verified-sibling (self-rollout) success context, 16384-token
                                    training completions, 2 Juno H200 nodes x 2 GPUs, 500 steps;
-                                   eval AMC23/AIME24/AIME25 mean@12 every 50 steps, ckpt every 100.
+                                   eval AMC23/AIME24/AIME25 mean@12 every 50 steps, ckpt every 25 (~16 h at ~39 min/step; fits the 2-day job limit).
   math_deepmath_ocseo_olmo3_smoke  the same on one node, 4 steps, no eval/checkpoints/W&B.
 
 Arms
@@ -41,7 +41,7 @@ OLMO3 = {
     "weight_decay": 0.01,
     "max_train_samples": 60000,
     "total_training_steps": 500,
-    "save_steps": 100,
+    "save_steps": 25,
     "eval_steps": 50,
     "logging_steps": 5,
     "rollout_is": "token",
